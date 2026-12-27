@@ -160,6 +160,13 @@ button{font:inherit;}
 .leyenda{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;font-size:12px;color:#C9C4E4;margin-top:10px;}
 .leyenda .esc{display:flex;gap:2px;}
 .leyenda .sw{width:22px;height:8px;border-radius:2px;display:inline-block;}
+/* Sin cobertura local: una trama sobre el color, no otro color. El color
+   sigue diciendo cuántos hechos hay, y la trama, que pueden faltar. */
+.leyenda .sw.trama-ley{height:12px;background:repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 1.5px,transparent 1.5px 5px),#23458F;}
+#tramas{pointer-events:none;}
+.sinlocal{margin:10px 0 0;font-size:12.5px;line-height:1.45;color:var(--tinta2);}
+.sinlocal b{color:var(--tinta);}
+#tabla .sl{display:block;font-size:11.5px;font-weight:400;color:var(--tinta2);}
 .velo{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;pointer-events:none;}
 .velo div{background:rgba(22,12,66,.88);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:16px 20px;max-width:320px;
   text-align:center;font-size:13.5px;color:#C9C4E4;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}
@@ -552,7 +559,7 @@ addEventListener('load',function(){if('requestIdleCallback' in window){requestId
         <div class="m"><b><i>3</i>Solo lo que ya pasó</b>Entran los hechos consumados. Un anuncio, una convocatoria o una amenaza no suman hasta que ocurren.</div>
         <div class="m"><b><i>4</i>Dónde</b>Cada hecho se ubica donde ocurrió. Lo que no se puede ubicar con certeza se cuenta aparte.</div>
         <div class="m"><b><i>5</i>Qué temas</b>Seguridad y hechos de violencia, conflictividad, protestas y bloqueos, desastres, clima y emergencias, y servicios públicos (salud, educación, agua y carreteras).</div>
-        <div class="m"><b><i>6</i>Qué no mide</b>No califica a nadie ni mide opinión. Un departamento con poca prensa local puede tener más de lo que se ve.</div>
+        <div class="m"><b><i>6</i>Qué no mide</b>No califica a nadie ni mide opinión. Un departamento con poca prensa local puede tener más de lo que se ve. La trama en el mapa marca los que no tienen ningún medio local entre las fuentes.</div>
         <div class="m"><b><i>7</i>De dónde sale</b>Prensa nacional y regional, y cuentas de medios e instituciones en redes, que el Radar de M+ Intelligence lee y clasifica cada hora.</div>
         <div class="m"><b><i>8</i>El mapa</b>Límites departamentales de Natural Earth (dominio público), simplificados para la web.</div>
       </div>
@@ -626,6 +633,13 @@ const MEDIDAS = {
 const RAMPA = ['#23458F', '#1F62C2', '#1A82EC', '#4EA7FF', '#A9D5FF'];
 const CERO = '#2B2170';
 
+// Un departamento sin ningún medio local entre las fuentes. Lo dice el
+// snapshot (coberturaLocal, Etapa30), que lo calcula con el catálogo de
+// fuentes. Solo false cuenta: en un snapshot viejo el dato no viene, y null
+// es "no se pudo saber".
+const sinLocal = d => !!d && d.coberturaLocal === false;
+const TXT_SIN_LOCAL = 'Sin cobertura local';
+
 const fmt = new Intl.NumberFormat('es-GT');
 const $ = id => document.getElementById(id);
 let datos = null, medida = 'hechos7d', seleccion = null, orden = { k: 'hechos7d', dir: -1 }, primera = true, espera = false;
@@ -667,7 +681,10 @@ function datosDeEjemplo() {
     const h7 = pesos[n] || 0, s = (i++ * 7919) % 13;
     const h24 = Math.round(h7 / 6 + (s % 4) - 1.5), ant = Math.round(h7 / 6 + (s % 3) - 1);
     return { nombre: n, hechos7d: h7, hechos24h: Math.max(0, h24), hechos24hAnterior: Math.max(0, ant),
-      corroborados7d: Math.round(h7 * (0.35 + (s % 5) / 20)), temaPrincipal: h7 ? temas[s % 4] : null };
+      corroborados7d: Math.round(h7 * (0.35 + (s % 5) / 20)), temaPrincipal: h7 ? temas[s % 4] : null,
+      // Uno con muchos hechos, uno con pocos y uno en cero, para ver la trama
+      // sobre los tres fondos.
+      coberturaLocal: !['Escuintla', 'Baja Verapaz', 'El Progreso'].includes(n) };
   });
   const suma = k => deps.reduce((a, d) => a + d[k], 0);
   // Títulos genéricos a propósito: con ?demo nadie debe leer un hecho real.
@@ -816,6 +833,11 @@ function pintarMapa() {
       const b = p.getBBox();
       p.style.setProperty('--d', (0.05 + 0.7 * (b.y + b.height / 2) / 633).toFixed(2) + 's');
     });
+    const defs = document.createElementNS(ns, 'defs');
+    defs.innerHTML = '<pattern id="trama" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+      '<line x1="0" y1="0" x2="0" y2="7" stroke="#fff" stroke-opacity=".5" stroke-width="2"/></pattern>';
+    svg.appendChild(defs);
+    const tr = document.createElementNS(ns, 'g'); tr.id = 'tramas'; svg.appendChild(tr);
     const g = document.createElementNS(ns, 'g'); g.id = 'pings'; svg.appendChild(g);
     requestAnimationFrame(() => svg.parentElement.classList.add('mapa-listo'));
   }
@@ -823,14 +845,19 @@ function pintarMapa() {
     const dep = datos.deps.find(x => x.nombre === p.dataset.n), v = dep ? dep[medida] : 0;
     p.style.fill = esc.color(v);
     p.classList.toggle('sel', p.dataset.n === seleccion);
-    p.setAttribute('aria-label', p.dataset.n + ': ' + fmt.format(v) + ' ' + MEDIDAS[medida].largo);
-    if (p.dataset.n === seleccion) svg.insertBefore(p, $('pings'));   // el borde del elegido encima; los pings, más arriba
+    p.setAttribute('aria-label', p.dataset.n + ': ' + fmt.format(v) + ' ' + MEDIDAS[medida].largo +
+      (sinLocal(dep) ? '. ' + TXT_SIN_LOCAL : ''));
+    if (p.dataset.n === seleccion) svg.insertBefore(p, $('tramas'));   // el borde del elegido encima; tramas y pings, más arriba
   });
+  // En espera el mapa va sin cifras ni leyenda, así que tampoco lleva trama.
+  const rayados = espera ? [] : datos.deps.filter(d => sinLocal(d) && GEO.paths[d.nombre]);
+  $('tramas').innerHTML = rayados.map(d => '<path d="' + GEO.paths[d.nombre] + '" fill="url(#trama)"/>').join('');
   pintarPings();
   pintarEtiqueta();
   let html = '<span class="esc"><span class="sw" style="background:' + CERO + ';outline:1px solid rgba(255,255,255,.18)"></span></span><span>sin hechos</span>';
   if (esc.max > 0) html += '<span class="esc">' + esc.cortes.map(c => '<span class="sw" style="background:' + esc.color(c) + '"></span>').join('') +
     '</span><span>de 1 a ' + fmt.format(esc.max) + ' ' + MEDIDAS[medida].largo + '</span>';
+  if (rayados.length) html += '<span class="esc"><span class="sw trama-ley"></span></span><span>sin cobertura local</span>';
   if ($('pings').childElementCount) html += '<span class="ping-ley"><i></i>más hechos en las últimas 24 h</span>';
   $('leyenda').innerHTML = espera ? '' : html;   // en espera no hay nada que leer en la escala
 }
@@ -869,7 +896,8 @@ function pintarEtiqueta() {
 function textoDepto(nombre) {
   const d = datos.deps.find(x => x.nombre === nombre) || {};
   return '<b>' + nombre + '</b><br>' + fmt.format(d.hechos7d || 0) + ' hechos en 7 días - ' + fmt.format(d.hechos24h || 0) + ' en 24 h' +
-    '<br><span class="t2">' + fmt.format(d.corroborados7d || 0) + ' corroborados' + (d.temaPrincipal ? ' - ' + TEMAS[d.temaPrincipal] : '') + '</span>';
+    '<br><span class="t2">' + fmt.format(d.corroborados7d || 0) + ' corroborados' + (d.temaPrincipal ? ' - ' + TEMAS[d.temaPrincipal] : '') + '</span>' +
+    (sinLocal(d) ? '<br><span class="t2">' + TXT_SIN_LOCAL + '</span>' : '');
 }
 function tipEn(x, y, html) {
   const T = $('tip'); T.innerHTML = html; T.style.opacity = 1;
@@ -890,6 +918,7 @@ function pintarDetalle() {
     (espera ? '<span class="tema no">Cifras en espera</span>'
      : d.temaPrincipal ? '<span class="tema">' + TEMAS[d.temaPrincipal] + '</span>' : '<span class="tema no">Sin hechos en la semana</span>') +
     '<div class="grande"><b class="num">' + (espera ? '—' : fmt.format(d.hechos7d || 0)) + '</b><span>hechos en 7 días</span></div>' +
+    (sinLocal(d) && !espera ? '<p class="sinlocal"><b>' + TXT_SIN_LOCAL + '.</b> Puede haber pasado más de lo que se ve.</p>' : '') +
     '<div class="comp">' +
       '<span>24 h anteriores</span><span><span class="b ant" style="display:block;width:' + anchoB(d.hechos24hAnterior) + '"></span></span><b class="num">' + n(d.hechos24hAnterior) + '</b>' +
       '<span>Últimas 24 h</span><span><span class="b" style="display:block;width:' + anchoB(d.hechos24h) + '"></span></span><b class="num">' + n(d.hechos24h) + '</b>' +
@@ -1007,7 +1036,7 @@ function pintarTabla() {
     return;
   }
   document.querySelector('#tabla tbody').innerHTML = filas.map(d =>
-    '<tr data-n="' + d.nombre + '"' + (d.nombre === seleccion ? ' class="sel"' : '') + '><td>' + d.nombre + '</td>' +
+    '<tr data-n="' + d.nombre + '"' + (d.nombre === seleccion ? ' class="sel"' : '') + '><td>' + d.nombre + (sinLocal(d) ? '<span class="sl">' + TXT_SIN_LOCAL + '</span>' : '') + '</td>' +
     '<td class="num">' + fmt.format(d.hechos7d) + '</td><td class="num">' + fmt.format(d.hechos24h) + '</td>' +
     '<td class="num">' + (d.cambio > 0 ? '+' : '') + d.cambio + '</td><td class="num">' + fmt.format(d.corroborados7d) + '</td>' +
     '<td class="izq">' + (d.temaPrincipal ? TEMAS[d.temaPrincipal] : '—') + '</td></tr>').join('');
